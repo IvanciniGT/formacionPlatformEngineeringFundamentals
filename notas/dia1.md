@@ -405,9 +405,6 @@ Una vez que tengo automatizados esos trabajos/tareas, es cuando puedo automatiza
 
 # ...
 
-# IaC (Infrastructure as Code)
-
-
 ---
 
 # Ingeniería de Plataformas
