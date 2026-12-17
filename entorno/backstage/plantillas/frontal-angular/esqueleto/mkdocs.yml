@@ -1,0 +1,9 @@
+site_name: ${{ values.nombre }}
+site_description: ${{ values.descripcion | dump }}
+nav:
+  - Qué es: index.md
+  - Cómo está hecho: arquitectura.md
+  - Cómo se prueba: pruebas.md
+  - El pipeline: pipeline.md
+plugins:
+  - techdocs-core

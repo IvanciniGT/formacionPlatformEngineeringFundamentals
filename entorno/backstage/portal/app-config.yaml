@@ -1,0 +1,131 @@
+# La configuración del portal. Las ${VARIABLES} las pone el docker-compose del entorno.
+
+app:
+  title: Portal de desarrollo
+  baseUrl: http://localhost:7007
+  # Cada plugin instalado en el frontal se activa solo, sin tener que enchufarlo a mano
+  packages: all
+  extensions:
+    - page:home:
+        config:
+          # La portada es lo que se ve al entrar. Sin esto, la raíz no tiene página y sale un 404
+          path: /
+          defaultConfig:
+            - component: HomePageSearchBar
+              column: 0
+              row: 0
+              width: 12
+              height: 2
+              deletable: false
+            - component: HomePageToolkit
+              column: 0
+              row: 2
+              width: 6
+              height: 4
+            - component: HomePageStarredEntities
+              column: 6
+              row: 2
+              width: 6
+              height: 4
+            - component: HomePageRecentlyVisited
+              column: 0
+              row: 6
+              width: 12
+              height: 4
+    # Las herramientas del entorno, a un clic desde la portada
+    - home-page-widget:home/toolkit:
+        config:
+          tools:
+            - url: http://localhost:8080
+              label: Jenkins
+              icon: dashboard
+            - url: http://localhost:9000
+              label: SonarQube
+              icon: dashboard
+            - url: http://localhost:4444
+              label: Grid de Selenium
+              icon: dashboard
+            - url: http://localhost:5001/v2/_catalog
+              label: Registry
+              icon: docs
+
+organization:
+  name: Curso de ingeniería de plataformas
+
+backend:
+  baseUrl: http://localhost:7007
+  listen: ':7007'
+  csp:
+    connect-src: ["'self'", 'http:', 'https:']
+    # La documentación de los proyectos lleva imágenes y estilos propios
+    img-src: ["'self'", 'data:', 'https:']
+  database:
+    client: pg
+    connection:
+      host: ${POSTGRES_HOST}
+      port: ${POSTGRES_PORT}
+      user: ${POSTGRES_USER}
+      password: ${POSTGRES_PASSWORD}
+  actions:
+    pluginSources:
+      - auth
+      - catalog
+      - scaffolder
+
+# Con este token Backstage crea los repositorios y lee de ellos la ficha y la documentación
+integrations:
+  github:
+    - host: github.com
+      token: ${GITHUB_TOKEN}
+
+auth:
+  environment: development
+  providers:
+    # Para poder entrar sin haber dado de alta todavía la aplicación OAuth. En una empresa, fuera.
+    guest:
+      dangerouslyAllowOutsideDevelopment: true
+    github:
+      development:
+        clientId: ${GITHUB_CLIENT_ID}
+        clientSecret: ${GITHUB_CLIENT_SECRET}
+        signIn:
+          resolvers:
+            # Quien entra es el usuario del catálogo que se llama como su usuario de GitHub. En
+            # una empresa los usuarios se importan de la organización y solo entran los que
+            # están; aquí se deja pasar a cualquiera con cuenta de GitHub.
+            - resolver: usernameMatchingUserEntityName
+              dangerouslyAllowSignInWithoutUserInCatalog: true
+
+# La documentación de cada proyecto se genera aquí mismo, a partir de su repositorio, la
+# primera vez que alguien la abre. La imagen lleva mkdocs dentro para eso.
+techdocs:
+  builder: local
+  generator:
+    runIn: local
+  publisher:
+    type: local
+
+# Cómo llega la acción «jenkins:alta-de-proyecto» de las plantillas a nuestro Jenkins
+jenkins:
+  baseUrl: http://jenkins:8080
+  urlPublica: http://localhost:8080
+  usuario: ${JENKINS_USUARIO}
+  token: ${JENKINS_TOKEN_API}
+
+catalog:
+  rules:
+    - allow: [Component, System, API, Resource, Location]
+  locations:
+    # Los equipos
+    - type: file
+      target: /app/catalogo/organizacion.yaml
+      rules:
+        - allow: [User, Group]
+    # Las plantillas: cada carpeta de plantillas/ con un template.yaml es una
+    - type: file
+      target: /app/plantillas/*/template.yaml
+      rules:
+        - allow: [Template]
+
+permission:
+  enabled: true

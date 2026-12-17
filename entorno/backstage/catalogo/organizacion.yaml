@@ -1,0 +1,25 @@
+# Los equipos de la empresa. Cada componente del catálogo tiene un equipo responsable: la
+# pregunta "¿esto de quién es?" siempre tiene respuesta.
+#
+# Los usuarios no se dan de alta aquí: entran con su cuenta de GitHub.
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: plataforma
+  description: Mantiene el entorno de integración continua y las plantillas de este portal
+spec:
+  type: team
+  profile:
+    displayName: Ingeniería de plataforma
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: desarrollo
+  description: Los equipos que construyen producto usando las plantillas
+spec:
+  type: team
+  profile:
+    displayName: Desarrollo
+  children: []

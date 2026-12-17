@@ -1,0 +1,176 @@
+# El entorno de integración continua del curso, entero, en la máquina de cada uno.
+#
+#   Jenkins     http://localhost:8080    lanza los pipelines; cada etapa corre en su contenedor
+#   SonarQube   http://localhost:9000    calidad del código y cobertura
+#   Backstage   http://localhost:7007    el portal: las plantillas que crean proyectos nuevos
+#   Selenium    http://localhost:4444    grid de navegadores para las pruebas de sistema web
+#   Registry    http://localhost:5001    donde los pipelines dejan las imágenes
+#
+# Antes de arrancar: copiar .env.ejemplo a .env y leer el README.md.
+
+name: plataforma-ci
+
+services:
+
+  # Una sola instancia de PostgreSQL para todas las herramientas, cada una con su base de datos.
+  # En producción no se haría: si se cae, se caen todas. Aquí ahorra un contenedor por herramienta.
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_CLAVE}
+    volumes:
+      - datos-postgres:/var/lib/postgresql/data
+      # Lo que hay en esta carpeta se ejecuta solo la primera vez, con el volumen vacío
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 20
+    networks: [ci]
+
+  sonarqube:
+    image: sonarqube:community
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://postgres:5432/sonar
+      SONAR_JDBC_USERNAME: postgres
+      SONAR_JDBC_PASSWORD: ${POSTGRES_CLAVE}
+    volumes:
+      - datos-sonar:/opt/sonarqube/data
+      - extensiones-sonar:/opt/sonarqube/extensions
+    ports:
+      - "9000:9000"
+    healthcheck:
+      # "UP" y no solo que conteste: mientras migra la base de datos contesta, pero no atiende
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/api/system/status | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      retries: 60
+    networks: [ci]
+
+  # Trabajo de un solo uso: deja SonarQube listo para Jenkins y termina.
+  # Lo que saca de aquí Jenkins es el token, que SonarQube genera y no se puede elegir de antemano:
+  # por eso se lo deja escrito en un volumen que comparten.
+  preparar-sonar:
+    image: curlimages/curl:latest
+    depends_on:
+      sonarqube:
+        condition: service_healthy
+    user: root
+    environment:
+      SONAR_URL: http://sonarqube:9000
+      SONAR_CLAVE_ADMIN: ${SONAR_CLAVE_ADMIN}
+    volumes:
+      - ./sonar/preparar.sh:/preparar.sh:ro
+      - secretos:/secretos
+    entrypoint: ["sh", "/preparar.sh"]
+    networks: [ci]
+
+  jenkins:
+    build: ./jenkins
+    depends_on:
+      preparar-sonar:
+        condition: service_completed_successfully
+    # Como root para poder usar el socket de Docker, que dentro del contenedor pertenece a root.
+    # Quien puede usar ese socket manda en la máquina entera: vale para un curso, no para producción.
+    user: root
+    environment:
+      JENKINS_CLAVE_ADMIN: ${JENKINS_CLAVE_ADMIN}
+      JENKINS_TOKEN_API: ${JENKINS_TOKEN_API}
+      GITHUB_USUARIO: ${GITHUB_USUARIO}
+      GITHUB_TOKEN: ${GITHUB_TOKEN}
+      # Carpeta donde la configuración como código busca los secretos: un fichero por secreto
+      SECRETS: /secretos
+      CASC_JENKINS_CONFIG: /usr/share/jenkins/ref/jenkins.yaml
+      # Sin asistente de instalación, y dejando que los informes HTML publicados (Cucumber) usen
+      # sus estilos y su JavaScript, que Jenkins bloquea por defecto.
+      JAVA_OPTS: >-
+        -Djenkins.install.runSetupWizard=false
+        -Dhudson.model.DirectoryBrowserSupport.CSP=
+    volumes:
+      - datos-jenkins:/var/jenkins_home
+      - secretos:/secretos:ro
+      # Jenkins no lleva un Docker dentro: usa el de la máquina. Los contenedores de las etapas
+      # son hermanos del de Jenkins, no hijos.
+      - /var/run/docker.sock:/var/run/docker.sock
+    ports:
+      - "8080:8080"
+    networks: [ci]
+
+  # Donde los pipelines dejan las imágenes que construyen.
+  # En el 5001 y no en el 5000 de siempre, que en macOS lo tiene ocupado AirPlay.
+  registry:
+    image: registry:2
+    volumes:
+      - datos-registry:/var/lib/registry
+    ports:
+      - "5001:5000"
+    networks: [ci]
+
+  # Grid de Selenium: un concentrador que reparte las pruebas entre los navegadores que tenga apuntados.
+  # Añadir un navegador más es añadir un nodo; las pruebas no cambian.
+  selenium:
+    image: selenium/hub:4
+    ports:
+      - "4444:4444"
+    networks: [ci]
+
+  navegador-chromium:
+    image: selenium/node-chromium:4
+    depends_on: [selenium]
+    shm_size: 2gb
+    environment: &nodo-de-selenium
+      SE_EVENT_BUS_HOST: selenium
+      SE_EVENT_BUS_PUBLISH_PORT: 4442
+      SE_EVENT_BUS_SUBSCRIBE_PORT: 4443
+      SE_NODE_MAX_SESSIONS: 2
+    networks: [ci]
+
+  navegador-firefox:
+    image: selenium/node-firefox:4
+    depends_on: [selenium]
+    shm_size: 2gb
+    environment: *nodo-de-selenium
+    networks: [ci]
+
+  backstage:
+    build: ./backstage/portal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_CLAVE}
+      GITHUB_TOKEN: ${GITHUB_TOKEN}
+      # Si aún no hay aplicación OAuth, Backstage arranca igual y se entra como invitado
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-pendiente}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-pendiente}
+      JENKINS_USUARIO: admin
+      JENKINS_TOKEN_API: ${JENKINS_TOKEN_API}
+    volumes:
+      # Las plantillas y el catálogo se leen de aquí: se cambian sin reconstruir la imagen
+      - ./backstage/plantillas:/app/plantillas:ro
+      - ./backstage/catalogo:/app/catalogo:ro
+    ports:
+      - "7007:7007"
+    networks: [ci]
+
+networks:
+  # Con nombre fijo: los contenedores que lanza Jenkins para cada etapa se enchufan a ella
+  # para ver a SonarQube, al grid y al registry por su nombre.
+  ci:
+    name: plataforma-ci
+
+volumes:
+  datos-postgres:
+  datos-sonar:
+  extensiones-sonar:
+  datos-jenkins:
+  datos-registry:
+  secretos:
+  # La caché de Maven y la de npm, compartidas entre construcciones: sin ellas cada pipeline
+  # se descarga internet entero. Las crea Docker la primera vez que un pipeline las monta.

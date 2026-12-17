@@ -1,0 +1,61 @@
+# La configuración de Jenkins, entera. Las ${VARIABLES} salen del entorno del contenedor o de
+# los ficheros de la carpeta de secretos.
+jenkins:
+  systemMessage: "Entorno de integración continua del curso. Los proyectos los da de alta Backstage."
+  # Las etapas corren en contenedores, pero quien los lanza es este nodo
+  numExecutors: 4
+  # Lo que es del entorno y no de cada proyecto. Los Jenkinsfile lo usan por su nombre: si
+  # mañana el registry se muda, se cambia aquí y ningún proyecto tiene que enterarse.
+  globalNodeProperties:
+    - envVars:
+        env:
+          # La red de Docker del entorno: los contenedores de cada etapa se enchufan a ella
+          - key: RED_CI
+            value: plataforma-ci
+          # Visto desde el Docker de la máquina, que es quien sube las imágenes
+          - key: REGISTRY
+            value: localhost:5001
+          - key: SELENIUM_URL
+            value: http://selenium:4444
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: admin
+          password: ${JENKINS_CLAVE_ADMIN}
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              id: github
+              description: Para leer los repositorios de GitHub
+              username: ${GITHUB_USUARIO}
+              password: ${GITHUB_TOKEN}
+          - string:
+              id: sonar-token
+              description: Lo genera el servicio preparar-sonar al arrancar el entorno
+              secret: ${SONAR_TOKEN}
+
+unclassified:
+  location:
+    url: http://localhost:8080/
+  sonarGlobalConfiguration:
+    buildWrapperEnabled: true
+    installations:
+      - name: sonarqube
+        serverUrl: http://sonarqube:9000
+        credentialsId: sonar-token
+
+security:
+  # Los trabajos que se definen por código aquí los escribe el equipo de plataforma, no
+  # cualquiera: no hace falta que un administrador apruebe cada cambio a mano.
+  globalJobDslSecurityConfiguration:
+    useScriptSecurity: false
+
+jobs:
+  - file: /usr/share/jenkins/ref/alta-de-proyecto.groovy

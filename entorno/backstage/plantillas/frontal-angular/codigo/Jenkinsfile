@@ -1,0 +1,158 @@
+// Integración continua del frontal web.
+//
+// Cada etapa corre dentro de un contenedor que se crea para ella y se tira al acabar: Jenkins no
+// tiene instalado Node. Las etapas van de la más rápida a la más lenta, y la primera que falla
+// para el pipeline.
+
+pipeline {
+    agent any
+
+    environment {
+        IMAGEN_DE_NODE = 'node:24-trixie-slim'
+        // Lo que npm descarga se guarda en un volumen que comparten todas las construcciones.
+        // RED_CI, REGISTRY y SELENIUM_URL los define el Jenkins del entorno: son suyos, no del proyecto.
+        EN_CONTENEDOR = "-v cache-npm:/root/.npm --network ${RED_CI}"
+        IMAGEN = "${REGISTRY}/${JOB_BASE_NAME}"
+        // Sin esto npm y Angular pintan barras de progreso y preguntan cosas
+        CI = 'true'
+        NG_CLI_ANALYTICS = 'false'
+    }
+
+    options {
+        timestamps()
+        timeout(time: 30, unit: 'MINUTES')
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+    }
+
+    stages {
+
+        stage('Instalar dependencias') {
+            agent { docker { image env.IMAGEN_DE_NODE; args env.EN_CONTENEDOR; reuseNode true } }
+            steps {
+                // "ci" y no "install": instala exactamente lo que dice package-lock.json, y falla si
+                // no cuadra con package.json en vez de arreglarlo por su cuenta
+                sh 'npm ci --no-audit --no-fund'
+            }
+        }
+
+        stage('Contrato') {
+            agent { docker { image env.IMAGEN_DE_NODE; args env.EN_CONTENEDOR; reuseNode true } }
+            steps {
+                // Los tipos con los que el frontal llama al servicio se generan del documento OpenAPI
+                // que hay en contrato/. Si alguien cambia uno sin regenerar los otros, se para aquí.
+                sh 'npm run contrato:comprobar'
+            }
+        }
+
+        stage('Pruebas unitarias') {
+            agent { docker { image env.IMAGEN_DE_NODE; args env.EN_CONTENEDOR; reuseNode true } }
+            steps {
+                sh 'npm run test:ci'
+            }
+            post {
+                always {
+                    junit testResults: 'informes/unitarias.xml', allowEmptyResults: true
+                    recordCoverage(tools: [[parser: 'COBERTURA', pattern: 'coverage/**/cobertura-coverage.xml']],
+                                   sourceCodeRetention: 'LAST_BUILD')
+                }
+            }
+        }
+
+        stage('Construir') {
+            agent { docker { image env.IMAGEN_DE_NODE; args env.EN_CONTENEDOR; reuseNode true } }
+            steps {
+                sh 'npm run build'
+            }
+        }
+
+        stage('Calidad del código') {
+            agent { docker { image 'sonarsource/sonar-scanner-cli:latest'; args "--network ${env.RED_CI}"; reuseNode true } }
+            steps {
+                // Qué se analiza está en sonar-project.properties. La dirección y el token los pone
+                // Jenkins: aquí solo se nombra el servidor.
+                withSonarQubeEnv('sonarqube') {
+                    sh '''
+                        sonar-scanner -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.token=$SONAR_AUTH_TOKEN \
+                                      -Dsonar.projectKey=$JOB_BASE_NAME -Dsonar.projectName=$JOB_BASE_NAME
+                    '''
+                }
+            }
+        }
+
+        stage('Umbral de calidad') {
+            steps {
+                timeout(time: 10, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
+        }
+
+        stage('Construir la imagen') {
+            steps {
+                // Con lo que ya se ha construido y probado: la imagen no vuelve a compilar
+                sh 'docker build -t $IMAGEN:$BUILD_NUMBER .'
+            }
+        }
+
+        stage('Pruebas de sistema') {
+            steps {
+                script {
+                    // La imagen recién construida, con un servicio de diccionarios de verdad detrás,
+                    // usada desde los navegadores del grid de Selenium.
+                    //
+                    // Todo se arranca para esta construcción y se tira al acabar, pase lo que pase.
+                    // Los nombres llevan el de la construcción para no cruzarse con otro proyecto.
+                    def sufijo = env.BUILD_TAG.toLowerCase().replaceAll('[^a-z0-9-]', '-')
+                    def servicio = "servicio-${sufijo}"
+                    def web = "web-${sufijo}"
+                    // Contra qué servicio se prueba lo dice el proyecto, en pipeline.properties.
+                    // Se usa la última imagen que haya publicado su propio pipeline.
+                    def imagenDelServicio = "${env.REGISTRY}/${readProperties(file: 'pipeline.properties').servicio}:latest"
+
+                    docker.image(imagenDelServicio).withRun("--network ${env.RED_CI} --network-alias ${servicio}") {
+                        docker.image("${env.IMAGEN}:${env.BUILD_NUMBER}").withRun(
+                                "--network ${env.RED_CI} --network-alias ${web} -e URL_DEL_SERVICIO=http://${servicio}:8080") {
+                            docker.image(env.IMAGEN_DE_NODE).inside(env.EN_CONTENEDOR) {
+                                // Que los contenedores existan no significa que ya atiendan: se espera a
+                                // que la web conteste con los diccionarios, que es pedírselo a los dos
+                                sh """
+                                    for intento in \$(seq 1 60); do
+                                        node -e "fetch('http://${web}/api/v1/diccionarios').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))" && break
+                                        sleep 2
+                                    done
+                                """
+                                withEnv(["URL_DE_LA_WEB=http://${web}"]) {
+                                    sh 'npm run test:sistema'
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            post {
+                always {
+                    junit testResults: 'informes/sistema.xml', allowEmptyResults: true
+                }
+            }
+        }
+
+        stage('Publicar la imagen') {
+            steps {
+                // Solo llega al registry lo que ha pasado todas las pruebas
+                sh '''
+                    docker tag $IMAGEN:$BUILD_NUMBER $IMAGEN:latest
+                    docker push $IMAGEN:$BUILD_NUMBER
+                    docker push $IMAGEN:latest
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'docker image rm -f $IMAGEN:$BUILD_NUMBER $IMAGEN:latest || true'
+            cleanWs()
+        }
+    }
+}

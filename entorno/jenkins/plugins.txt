@@ -1,0 +1,25 @@
+# Configurar Jenkins y sus trabajos desde ficheros
+configuration-as-code
+job-dsl
+
+# Pipelines declarativos, con cada etapa en su contenedor
+workflow-aggregator
+docker-workflow
+pipeline-stage-view
+pipeline-utility-steps
+
+# De dónde sale el código
+git
+credentials-binding
+
+# Qué se enseña de cada construcción: pruebas, cobertura, informes HTML
+junit
+coverage
+htmlpublisher
+
+# SonarQube: mandar el análisis y esperar el veredicto del umbral de calidad
+sonar
+
+# Comodidades
+timestamper
+ws-cleanup

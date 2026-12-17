@@ -1,0 +1,123 @@
+# Lo que pasa cuando alguien pide en Backstage "un frontal web nuevo".
+#
+# Una plantilla tiene dos mitades: qué se le pregunta a quien la usa (parameters) y qué se hace
+# con las respuestas (steps). El equipo que la usa solo ve el formulario; lo que hay debajo
+# -dónde se crea el repositorio, cómo se da de alta el pipeline- lo decide el equipo de plataforma.
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: frontal-angular
+  title: Frontal web con Angular
+  description: >-
+    Aplicación web de una sola página, con pruebas unitarias, pruebas de sistema en varios
+    navegadores con Selenium y pipeline de integración continua funcionando desde el primer commit.
+  tags: [angular, typescript, web, recomendada]
+spec:
+  owner: group:default/plataforma
+  type: website
+
+  parameters:
+    - title: El frontal
+      required: [nombre, descripcion, propietario, servicio]
+      properties:
+        nombre:
+          title: Nombre
+          type: string
+          description: En minúsculas, con guiones. Será el nombre del repositorio, del pipeline y de la imagen.
+          pattern: '^[a-z][a-z0-9-]{2,39}$'
+          ui:autofocus: true
+        descripcion:
+          title: Para qué sirve
+          type: string
+        propietario:
+          title: Equipo responsable
+          type: string
+          ui:field: OwnerPicker
+          ui:options:
+            catalogFilter:
+              kind: Group
+        servicio:
+          title: Servicio de diccionarios que usa
+          type: string
+          description: >-
+            El nombre del microservicio al que llama. Las pruebas de sistema del frontal se hacen
+            contra la última imagen que haya publicado el pipeline de ese servicio.
+          default: diccionarios
+          pattern: '^[a-z][a-z0-9-]{2,39}$'
+    - title: Dónde se guarda el código
+      required: [repositorio]
+      properties:
+        repositorio:
+          title: Repositorio
+          type: string
+          ui:field: RepoUrlPicker
+          ui:options:
+            allowedHosts: [github.com]
+        visibilidad:
+          title: Visibilidad
+          type: string
+          enum: [private, public]
+          enumNames: [Privado, Público]
+          default: private
+
+  steps:
+    # 1. El código de partida: un proyecto completo y que funciona, no un esqueleto vacío
+    - id: codigo
+      name: Copiar el proyecto de partida
+      action: fetch:plain
+      input:
+        url: ./codigo
+
+    # 2. Lo que es distinto en cada proyecto: su ficha del catálogo y su documentación
+    - id: esqueleto
+      name: Rellenar la ficha y la documentación
+      action: fetch:template
+      input:
+        url: ./esqueleto
+        replace: true
+        values:
+          nombre: ${{ parameters.nombre }}
+          descripcion: ${{ parameters.descripcion }}
+          propietario: ${{ parameters.propietario }}
+          servicio: ${{ parameters.servicio }}
+          repositorio: ${{ (parameters.repositorio | parseRepoUrl).owner }}/${{ (parameters.repositorio | parseRepoUrl).repo }}
+
+    # 3. El repositorio, con ese contenido como primer commit
+    - id: publicar
+      name: Crear el repositorio en GitHub
+      action: publish:github
+      input:
+        repoUrl: ${{ parameters.repositorio }}
+        description: ${{ parameters.descripcion }}
+        defaultBranch: main
+        repoVisibility: ${{ parameters.visibilidad }}
+        gitCommitMessage: Proyecto creado desde la plantilla frontal-angular
+        # En una empresa esto va a true: nadie escribe en main sin pasar por una revisión.
+        # GitHub solo lo permite en repositorios privados con cuenta de pago.
+        protectDefaultBranch: false
+
+    # 4. El pipeline. Jenkins lee el Jenkinsfile del repositorio: aquí solo se le dice dónde está
+    - id: pipeline
+      name: Dar de alta el pipeline en Jenkins
+      action: jenkins:alta-de-proyecto
+      input:
+        nombre: ${{ parameters.nombre }}
+        repositorio: ${{ steps['publicar'].output.remoteUrl }}
+
+    # 5. Y el frontal aparece en el catálogo, con su responsable, su documentación y sus enlaces
+    - id: catalogo
+      name: Registrar en el catálogo
+      action: catalog:register
+      input:
+        repoContentsUrl: ${{ steps['publicar'].output.repoContentsUrl }}
+        catalogInfoPath: /catalog-info.yaml
+
+  output:
+    links:
+      - title: Repositorio
+        url: ${{ steps['publicar'].output.remoteUrl }}
+      - title: Pipeline en Jenkins
+        url: http://localhost:8080/job/${{ parameters.nombre }}/
+      - title: Ficha en el catálogo
+        icon: catalog
+        entityRef: ${{ steps['catalogo'].output.entityRef }}

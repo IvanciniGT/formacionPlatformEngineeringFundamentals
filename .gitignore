@@ -1,1 +1,13 @@
 .DS_Store
+
+# Contraseñas y tokens de cada uno
+.env
+
+# Lo que generan las construcciones
+target/
+node_modules/
+dist/
+.angular/
+
+# Instantáneas del navegador de pruebas
+.playwright-mcp/

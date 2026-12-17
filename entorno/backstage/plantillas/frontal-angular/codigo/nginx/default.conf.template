@@ -1,0 +1,19 @@
+# La imagen de nginx sustituye las ${VARIABLES} de este fichero por las del entorno al arrancar.
+# Así la misma imagen vale para todos los entornos: lo único que cambia es a qué servicio apunta.
+server {
+    listen 80;
+    root /usr/share/nginx/html;
+
+    # Es una aplicación de una sola página: cualquier ruta que no sea un fichero la resuelve
+    # Angular en el navegador, así que se le da siempre el index.html
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # El navegador solo habla con este servidor, que es quien llama al servicio. El servicio
+    # no necesita CORS ni estar a la vista desde fuera.
+    location /api/ {
+        proxy_pass ${URL_DEL_SERVICIO};
+        proxy_set_header Host $host;
+    }
+}

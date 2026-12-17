@@ -1,0 +1,271 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "title" : "API de diccionarios",
+    "description" : "Consulta de palabras y sus significados en diccionarios de distintos idiomas.",
+    "version" : "1.0.0"
+  },
+  "servers" : [ {
+    "url" : "/",
+    "description" : "El mismo servidor que publica esta documentación"
+  } ],
+  "tags" : [ {
+    "name" : "Diccionarios",
+    "description" : "Qué diccionarios hay y qué palabras contienen."
+  } ],
+  "paths" : {
+    "/api/v1/diccionarios" : {
+      "get" : {
+        "tags" : [ "Diccionarios" ],
+        "summary" : "Lista los diccionarios disponibles",
+        "description" : "Devuelve un diccionario por cada idioma que el servicio puede consultar. Si no hay ninguno devuelve una lista vacía, no un error.",
+        "operationId" : "listarDiccionarios",
+        "responses" : {
+          "200" : {
+            "description" : "Los diccionarios disponibles.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/Diccionario"
+                  }
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "El servicio no ha podido consultar los diccionarios. No es culpa de quien llama: puede volver a intentarlo más tarde.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                },
+                "examples" : {
+                  "Error interno" : {
+                    "description" : "Error interno",
+                    "value" : {
+                      "codigo" : "ERROR_INTERNO",
+                      "mensaje" : "No se han podido consultar los diccionarios. Inténtalo más tarde."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/diccionarios/{idioma}" : {
+      "get" : {
+        "tags" : [ "Diccionarios" ],
+        "summary" : "Consulta si hay diccionario de un idioma",
+        "description" : "Sirve para saber si se puede buscar en un idioma antes de buscar ninguna palabra.",
+        "operationId" : "obtenerDiccionario",
+        "parameters" : [ {
+          "name" : "idioma",
+          "in" : "path",
+          "description" : "Código del idioma.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          },
+          "example" : "ES"
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "Hay diccionario de ese idioma.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Diccionario"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "No hay diccionario de ese idioma.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                },
+                "examples" : {
+                  "Idioma no soportado" : {
+                    "description" : "Idioma no soportado",
+                    "value" : {
+                      "codigo" : "IDIOMA_NO_SOPORTADO",
+                      "mensaje" : "No hay diccionario del idioma ELF."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "El servicio no ha podido consultar los diccionarios. No es culpa de quien llama: puede volver a intentarlo más tarde.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                },
+                "examples" : {
+                  "Error interno" : {
+                    "description" : "Error interno",
+                    "value" : {
+                      "codigo" : "ERROR_INTERNO",
+                      "mensaje" : "No se han podido consultar los diccionarios. Inténtalo más tarde."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/diccionarios/{idioma}/palabras/{palabra}" : {
+      "get" : {
+        "tags" : [ "Diccionarios" ],
+        "summary" : "Busca una palabra en el diccionario de un idioma",
+        "description" : "La búsqueda es exacta: distingue mayúsculas de minúsculas y letras con acento de letras sin él.",
+        "operationId" : "buscarPalabra",
+        "parameters" : [ {
+          "name" : "idioma",
+          "in" : "path",
+          "description" : "Código del idioma del diccionario en el que buscar.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          },
+          "example" : "ES"
+        }, {
+          "name" : "palabra",
+          "in" : "path",
+          "description" : "La palabra que se busca.",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          },
+          "example" : "melón"
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "La palabra existe, y estos son sus significados.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Palabra"
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "No hay diccionario de ese idioma, o lo hay pero la palabra no está en él. El campo `codigo` dice cuál de las dos cosas ha pasado.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                },
+                "examples" : {
+                  "Idioma no soportado" : {
+                    "description" : "Idioma no soportado",
+                    "value" : {
+                      "codigo" : "IDIOMA_NO_SOPORTADO",
+                      "mensaje" : "No hay diccionario del idioma ELF."
+                    }
+                  },
+                  "Palabra no encontrada" : {
+                    "description" : "Palabra no encontrada",
+                    "value" : {
+                      "codigo" : "PALABRA_NO_ENCONTRADA",
+                      "mensaje" : "La palabra archilococo no está en el diccionario de ES."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "El servicio no ha podido consultar los diccionarios. No es culpa de quien llama: puede volver a intentarlo más tarde.",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Error"
+                },
+                "examples" : {
+                  "Error interno" : {
+                    "description" : "Error interno",
+                    "value" : {
+                      "codigo" : "ERROR_INTERNO",
+                      "mensaje" : "No se han podido consultar los diccionarios. Inténtalo más tarde."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components" : {
+    "schemas" : {
+      "Error" : {
+        "type" : "object",
+        "description" : "El motivo por el que el servicio no ha podido entregar lo pedido.",
+        "properties" : {
+          "codigo" : {
+            "type" : "string",
+            "description" : "El motivo, para que lo interprete un programa.",
+            "enum" : [ "IDIOMA_NO_SOPORTADO", "PALABRA_NO_ENCONTRADA", "ERROR_INTERNO" ]
+          },
+          "mensaje" : {
+            "type" : "string",
+            "description" : "El motivo, para que lo lea una persona.",
+            "example" : "No hay diccionario del idioma ELF."
+          }
+        },
+        "required" : [ "codigo", "mensaje" ]
+      },
+      "Diccionario" : {
+        "type" : "object",
+        "description" : "Un diccionario disponible en el servicio.",
+        "properties" : {
+          "idioma" : {
+            "type" : "string",
+            "description" : "Código del idioma del diccionario.",
+            "example" : "ES"
+          }
+        },
+        "required" : [ "idioma" ]
+      },
+      "Palabra" : {
+        "type" : "object",
+        "description" : "Una palabra de un diccionario, con sus significados.",
+        "properties" : {
+          "palabra" : {
+            "type" : "string",
+            "description" : "La palabra, tal y como está en el diccionario.",
+            "example" : "melón"
+          },
+          "idioma" : {
+            "type" : "string",
+            "description" : "Código del idioma del diccionario en el que está.",
+            "example" : "ES"
+          },
+          "significados" : {
+            "type" : "array",
+            "description" : "Sus significados, en el orden del diccionario. Siempre hay al menos uno.",
+            "items" : {
+              "type" : "string",
+              "example" : "Fruto grande, de corteza dura y pulpa dulce y jugosa."
+            },
+            "minItems" : 1
+          }
+        },
+        "required" : [ "idioma", "palabra", "significados" ]
+      }
+    }
+  }
+}
