@@ -1,0 +1,4 @@
+# A la imagen solo va lo ya construido y la configuración de nginx
+*
+!dist
+!nginx

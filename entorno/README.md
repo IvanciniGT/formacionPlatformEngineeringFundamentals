@@ -42,7 +42,7 @@ En una máquina en la nube, una de 4 núcleos y 16 GB va bien; con 8 núcleos y 
 - **Docker** con Compose v2 (`docker compose version`). Vale Docker Desktop.
 - **Unos 15 GB de disco** para imágenes y volúmenes.
 - **Una cuenta de GitHub.** Las plantillas crean ahí los repositorios.
-- Los puertos **7007, 8080, 9000, 4444 y 5001** libres.
+- Los puertos **7007, 8080, 9000, 4444 y 5001** libres, y el **8081 y 8082** para el despliegue del paso 8.
 - Solo en Linux: SonarQube pide subir un límite del núcleo.
   ```
   sudo sysctl -w vm.max_map_count=262144
@@ -192,6 +192,18 @@ Dos pruebas que merece la pena hacer:
 - **Añade código sin pruebas** al microservicio. Se para en *Pruebas de integración*: la
   cobertura del módulo baja del 90 %.
 
+## Paso 8. Desplegarlo
+
+Las imágenes que publican los pipelines se arrancan con el `docker-compose.yaml` de la carpeta
+[despliegue](despliegue/README.md): el servicio con su PostgreSQL y la web delante. Allí está
+también cómo operarlo: ver registros, desplegar una versión nueva y volver a la anterior.
+
+```
+cd despliegue
+cp .env.ejemplo .env
+docker compose up -d       # http://localhost:8082
+```
+
 ## Qué hay en cada carpeta
 
 | Carpeta | Qué es |
@@ -203,6 +215,7 @@ Dos pruebas que merece la pena hacer:
 | `backstage/portal/` | La aplicación Backstage: se construye, no se descarga |
 | `backstage/plantillas/` | Las dos plantillas. Se leen en caliente: se cambian sin reconstruir nada |
 | `backstage/catalogo/` | Los equipos |
+| `despliegue/` | Aparte del entorno: arranca las imágenes que publican los pipelines |
 
 Cada plantilla tiene tres partes:
 

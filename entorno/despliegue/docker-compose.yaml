@@ -1,0 +1,54 @@
+# El proyecto de ejemplo, desplegado: lo que han construido y publicado los pipelines, funcionando.
+#
+#   Web        http://localhost:8082
+#   Servicio   http://localhost:8081/swagger-ui.html
+#
+# El entorno de CI construye y prueba; esto es lo que vendría después. Aquí nadie compila
+# nada: se arrancan las imágenes que hay en el registry. Va aparte del entorno a propósito,
+# con su propio nombre de proyecto: se puede parar y borrar sin tocar Jenkins ni SonarQube.
+#
+# Qué imágenes se despliegan se dice en el .env de esta carpeta (ver .env.ejemplo).
+
+name: diccionarios-desplegado
+
+services:
+
+  # A diferencia de la de las pruebas de sistema, esta base de datos se queda
+  bbdd:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: diccionarios
+      POSTGRES_USER: diccionarios
+      POSTGRES_PASSWORD: ${BBDD_CLAVE:-diccionarios}
+    volumes:
+      - datos:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U diccionarios"]
+      interval: 5s
+      retries: 20
+
+  servicio:
+    image: ${REGISTRY:-localhost:5001}/${SERVICIO:-diccionarios}:${VERSION_DEL_SERVICIO:-latest}
+    depends_on:
+      bbdd:
+        condition: service_healthy
+    environment:
+      # La misma imagen que pasó las pruebas. Lo que cambia de un entorno a otro va por variables.
+      SPRING_PROFILES_ACTIVE: postgres
+      BBDD_URL: jdbc:postgresql://bbdd:5432/diccionarios
+      BBDD_USUARIO: diccionarios
+      BBDD_CLAVE: ${BBDD_CLAVE:-diccionarios}
+    ports:
+      - "8081:8080"
+
+  web:
+    image: ${REGISTRY:-localhost:5001}/${WEB:-diccionarios-web}:${VERSION_DE_LA_WEB:-latest}
+    depends_on: [servicio]
+    environment:
+      # El navegador solo habla con la web; es ella quien llama al servicio, por la red interna
+      URL_DEL_SERVICIO: http://servicio:8080
+    ports:
+      - "8082:80"
+
+volumes:
+  datos:
